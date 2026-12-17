@@ -1,0 +1,6 @@
+flask
+dnspython
+requests
+python-whois
+reportlab
+gunicorn

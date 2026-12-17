@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Phishing URL and Email Detector</h1>
+<div class="subtitle">Security analysis dashboard</div>
+
+<div class="cards-3">
+  <div class="card">
+    <div class="card-title">URL Scanner</div>
+    <div class="card-desc">Domain, DNS, SSL and phishing indicators</div>
+  </div>
+  <div class="card">
+    <div class="card-title">Email Scanner</div>
+    <div class="card-desc">Sender, headers, links and suspicious content</div>
+  </div>
+  <div class="card">
+    <div class="card-title">Threat Analysis</div>
+    <div class="card-desc">Risk score and detection reasons</div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Start Security Scan</h2>
+  <form method="POST" action="{{ url_for('index') }}">
+    <label for="scanTypeSelect">Scan Type</label>
+    <select id="scanTypeSelect" name="scan_type" onchange="toggleScanMode()">
+      <option value="URL Scanner" {% if scan_type == 'URL Scanner' %}selected{% endif %}>URL Scanner</option>
+      <option value="Email Scanner" {% if scan_type == 'Email Scanner' %}selected{% endif %}>Email Scanner</option>
+    </select>
+
+    <div id="urlBox" style="{% if scan_type == 'Email Scanner' %}display:none;{% endif %}">
+      <label for="url_input">Enter Website URL</label>
+      <input
+        type="text"
+        id="url_input"
+        name="url_input"
+        placeholder="https://www.amazon.in"
+        value="{{ target_input if scan_type == 'URL Scanner' else '' }}"
+      />
+    </div>
+
+    <div id="emailBox" style="{% if scan_type != 'Email Scanner' %}display:none;{% endif %}">
+      <label for="email_input">Paste Email Content / Headers</label>
+      <textarea
+        id="email_input"
+        name="email_input"
+        placeholder="From: security@bank-verification.xyz
+Subject: Urgent! Your Bank Account Is Blocked"
+      >{{ target_input if scan_type == 'Email Scanner' else '' }}</textarea>
+      <div class="subtitle" style="margin-bottom:14px;">Paste complete email content. Do not open suspicious links.</div>
+    </div>
+
+    <button type="submit" class="btn-primary">Start Scan</button>
+  </form>
+</div>
+
+{% if latest_scan %}
+<div class="panel">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <h2 style="margin:0;">Scan Results</h2>
+    <a href="{{ url_for('download_report', scan_id=latest_scan.id) }}" target="_blank" class="btn-primary" style="text-decoration:none; padding:8px 14px; border-radius:6px;">
+      Open PDF Report
+    </a>
+  </div>
+
+  <div class="verdict-box">
+    <div class="verdict-score">Risk Score: {{ latest_scan.result.risk_score }}/100</div>
+    <div class="verdict-text">Verdict: {{ latest_scan.result.verdict }}</div>
+  </div>
+
+  <div class="section-label">Analysis Details</div>
+  <div class="details-grid-3">
+    {% for k, v in latest_scan.result.details.items() %}
+      <div class="detail-row"><span class="detail-key">{{ k }}:</span> {{ v | format_detail }}</div>
+    {% endfor %}
+  </div>
+
+  <div class="section-label">Detection Indicators</div>
+  {% if latest_scan.result.indicators %}
+    {% for item in latest_scan.result.indicators %}
+      <div class="indicator-row">{{ item }}</div>
+    {% endfor %}
+  {% else %}
+    <div class="detail-row">No indicators triggered</div>
+  {% endif %}
+</div>
+{% endif %}
+
+<script>
+function toggleScanMode() {
+  const mode = document.getElementById("scanTypeSelect").value;
+  document.getElementById("urlBox").style.display = (mode === "URL Scanner") ? "block" : "none";
+  document.getElementById("emailBox").style.display = (mode === "Email Scanner") ? "block" : "none";
+}
+</script>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Scan History</h1>
+<div class="subtitle">Previous URL and Email scans stored in SQLite</div>
+
+<div class="panel">
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Type</th>
+        <th>Target</th>
+        <th>Risk</th>
+        <th>Verdict</th>
+        <th>Date</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in scans %}
+      <tr>
+        <td>{{ s.id }}</td>
+        <td>{{ s.scan_type }}</td>
+        <td>{{ s.target }}</td>
+        <td>{{ s.risk_score }}/100</td>
+        <td>{{ s.verdict }}</td>
+        <td>{{ s.created_at }}</td>
+        <td>
+          <a href="{{ url_for('index', scan_id=s.id) }}" style="color:#29a3ff; margin-right:10px;">View</a>
+          <form method="POST" action="{{ url_for('delete_scan', scan_id=s.id) }}" style="display:inline;">
+            <button type="submit" style="background:none;border:none;color:#f87171;cursor:pointer;">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7">No scans recorded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
