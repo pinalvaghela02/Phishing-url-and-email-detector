@@ -101,9 +101,11 @@ def index():
     latest_scan = None
 
     if request.method == "POST":
+        print(f"[WEB] Received POST request for scan_type={scan_type}", flush=True)
         if scan_type == "URL Scanner":
             target_input = request.form.get("url_input", "").strip()
             if not target_input:
+                print("[WEB] Empty URL input submitted", flush=True)
                 flash("Please enter a website URL.", "error")
             else:
                 result = scan_url(target_input)
@@ -119,6 +121,7 @@ def index():
                 conn.commit()
                 scan_id = cur.lastrowid
                 conn.close()
+                print(f"[DB] Saved URL scan #{scan_id} to detector.db", flush=True)
 
                 latest_scan = {
                     "id": scan_id,
@@ -129,6 +132,7 @@ def index():
         else:
             target_input = request.form.get("email_input", "").strip()
             if not target_input:
+                print("[WEB] Empty email input submitted", flush=True)
                 flash("Please paste email content or headers.", "error")
             else:
                 result = scan_email(target_input)
@@ -145,6 +149,7 @@ def index():
                 conn.commit()
                 scan_id = cur.lastrowid
                 conn.close()
+                print(f"[DB] Saved Email scan #{scan_id} to detector.db", flush=True)
 
                 latest_scan = {
                     "id": scan_id,
@@ -294,4 +299,4 @@ def delete_scan(scan_id):
 init_db()
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(host="127.0.0.1", port=5000, debug=True, use_reloader=False)

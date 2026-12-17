@@ -134,6 +134,9 @@ def scan_url(raw_url: str) -> dict:
     tld = parts[-1] if len(parts) > 1 else ""
     port_display = str(parsed.port) if parsed.port else "Default"
 
+    print(f"[URL SCAN] Target: {url}", flush=True)
+    print(f"[URL PARSE] Host={host} | TLD={tld or 'none'} | Port={port_display}", flush=True)
+
     details = {
         "Protocol": parsed.scheme or "unknown",
         "Domain": host,
@@ -145,8 +148,9 @@ def scan_url(raw_url: str) -> dict:
 
     try:
         details["IP Address"] = socket.gethostbyname(host)
+        print(f"[URL DNS] Resolved IP: {details['IP Address']}", flush=True)
     except Exception:
-        pass
+        print("[URL DNS] Could not resolve IP address", flush=True)
 
     for rtype, label in [("A", "DNS A"), ("AAAA", "DNS AAAA"), ("CNAME", "DNS CNAME")]:
         res = _query_dns(host, rtype)
@@ -163,8 +167,9 @@ def scan_url(raw_url: str) -> dict:
             details["Expiry Date"] = str(w.expiration_date)
         if w.name_servers:
             details["Name Servers"] = str(w.name_servers)
+        print("[URL WHOIS] WHOIS lookup completed", flush=True)
     except Exception:
-        pass
+        print("[URL WHOIS] WHOIS lookup unavailable/limited", flush=True)
 
     ssl_info = _get_ssl_info(host)
     if ssl_info.get("issuer"):
@@ -189,8 +194,9 @@ def scan_url(raw_url: str) -> dict:
         if r.headers.get("Content-Type"):
             details["Content Type"] = r.headers.get("Content-Type")
         headers_lower = {k.lower(): v for k, v in r.headers.items()}
+        print(f"[URL HTTP] Status={r.status_code} | Final URL={r.url}", flush=True)
     except Exception:
-        pass
+        print("[URL HTTP] Request failed or timed out", flush=True)
 
     hsts = "Present" if "strict-transport-security" in headers_lower else "Missing"
     csp = "Present" if "content-security-policy" in headers_lower else "Missing"
@@ -264,6 +270,10 @@ def scan_url(raw_url: str) -> dict:
     else:
         verdict = "Low Risk"
 
+    print(f"[URL RESULT] Score={risk_score}/100 | Verdict={verdict} | Indicators={len(indicators)}", flush=True)
+    for item in indicators:
+        print(f"  - {item}", flush=True)
+
     return {
         "risk_score": risk_score,
         "verdict": verdict,
@@ -293,6 +303,10 @@ def scan_email(raw_email: str) -> dict:
 
     links = re.findall(r"https?://[^\s<>\"')]+", text, re.IGNORECASE)
 
+    print("[EMAIL SCAN] Starting email analysis...", flush=True)
+    print(f"[EMAIL HEADERS] From={sender} | Domain={sender_domain} | Subject={subject}", flush=True)
+    print(f"[EMAIL HEADERS] Reply-To={reply_to} | Return-Path={return_path} | Links={len(links)}", flush=True)
+
     details = {
         "sender": sender,
         "sender_domain": sender_domain,
@@ -315,6 +329,8 @@ def scan_email(raw_email: str) -> dict:
             pts = 20 if phrase in HIGH_RISK_EMAIL_PHRASES else 15
             indicators.append(f"Suspicious wording: {phrase}")
             risk_score += pts
+
+    print(f"[EMAIL PHRASES] Matched phrases={phrase_hits}", flush=True)
 
     for link in links:
         link_lower = link.lower()
@@ -354,9 +370,15 @@ def scan_email(raw_email: str) -> dict:
     else:
         verdict = "Low Risk"
 
+    print(f"[EMAIL RESULT] Score={risk_score}/100 | Verdict={verdict} | Indicators={len(indicators)}", flush=True)
+    for item in indicators:
+        print(f"  - {item}", flush=True)
+
     return {
         "risk_score": risk_score,
         "verdict": verdict,
         "details": details,
         "indicators": indicators,
     }
+    
+   
