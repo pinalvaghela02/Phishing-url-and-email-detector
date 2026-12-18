@@ -15,3 +15,4 @@ python3 main.py
 
 ### Run Web Dashboard
 python3 app.py
+# phishing-url-detector
