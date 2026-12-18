@@ -3,7 +3,7 @@ import os
 import sqlite3
 from datetime import datetime
 
-from scanner import scan_email, scan_url
+from scanner import scan_url
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "detector.db")
@@ -82,62 +82,6 @@ def url_menu() -> None:
     print(f"Detection Reasons: {result.get('indicators', [])}")
 
 
-def email_menu() -> None:
-    print("Paste email content. Type END on a new line when finished:")
-    lines = []
-    while True:
-        try:
-            line = input()
-        except EOFError:
-            break
-        if line.strip() == "END":
-            break
-        lines.append(line)
-
-    raw_email = "\n".join(lines).strip()
-    if not raw_email:
-        print("Sender: Not found")
-        print("Subject: Not found")
-        print("Links found: None")
-        return
-
-    print("Analyzing email ...")
-    result = scan_email(raw_email)
-    save_scan("Email Scanner", raw_email, result)
-
-    details = result.get("details", {})
-    links_raw = details.get("links", "[]")
-    try:
-        links_list = json.loads(links_raw.replace("'", '"')) if isinstance(links_raw, str) else links_raw
-    except Exception:
-        links_list = []
-
-    print("========== EMAIL ANALYSIS REPORT ==========")
-    print(f"SENDER: {details.get('sender', 'Not found')}")
-    print(f"SENDER_DOMAIN: {details.get('sender_domain', 'Not found')}")
-    print(f"SUBJECT: {details.get('subject', 'Not found')}")
-    print(f"REPLY_TO: {details.get('reply_to', 'Not found')}")
-    print(f"RETURN_PATH: {details.get('return_path', 'Not found')}")
-    print(f"MESSAGE_ID: {details.get('message_id', 'Not found')}")
-    print(f"DATE: {details.get('date', 'Not found')}")
-    print(f"RISK_SCORE: {result.get('risk_score', 0)}")
-    print(f"VERDICT: {result.get('verdict', 'Unknown')}")
-    print("---- Links ----")
-    if links_list:
-        for lk in links_list:
-            print(lk)
-    else:
-        print("None")
-    print("---- Detection Indicators ----")
-    indicators = result.get("indicators", [])
-    if indicators:
-        for ind in indicators:
-            print(f"- {ind}")
-    else:
-        print("- No indicators triggered")
-    print("===========================================")
-
-
 def history_menu() -> None:
     conn = get_db()
     rows = conn.execute("SELECT id, scan_type, target, risk_score, verdict, created_at FROM scans ORDER BY id DESC").fetchall()
@@ -156,25 +100,22 @@ def main() -> None:
     init_db()
     while True:
         print("\n====================================")
-        print("URL AND EMAIL DETECTOR")
+        print("URL DETECTOR")
         print("====================================")
         print("1. URL Scanner")
-        print("2. Email Scanner")
-        print("3. Scan History")
-        print("4. Exit")
+        print("2. Scan History")
+        print("3. Exit")
         choice = input("Select option: ").strip()
 
         if choice == "1":
             url_menu()
         elif choice == "2":
-            email_menu()
-        elif choice == "3":
             history_menu()
-        elif choice == "4":
+        elif choice == "3":
             print("Exiting...")
             break
         else:
-            print("Invalid option. Please select 1 to 4.")
+            print("Invalid option. Please select 1 to 3.")
 
 
 if __name__ == "__main__":

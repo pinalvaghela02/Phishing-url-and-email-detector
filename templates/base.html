@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>URL and Email Detector</title>
+  <title>Phishing URL Detector</title>
   <style>
     :root {
       --bg-main: #061322;
@@ -173,7 +173,7 @@
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand">URL and Email Detector</div>
+    <div class="brand">Phishing URL Detector</div>
     <div class="brand-sub">Security Analyzer</div>
     <a class="nav-btn {% if active_page == 'scanner' %}active{% endif %}" href="{{ url_for('index') }}">Dashboard / Scanner</a>
     <a class="nav-btn {% if active_page == 'history' %}active{% endif %}" href="{{ url_for('history') }}">Scan History</a>

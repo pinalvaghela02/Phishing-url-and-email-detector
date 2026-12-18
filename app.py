@@ -1,3 +1,4 @@
+import html
 import io
 import json
 import os
@@ -11,10 +12,10 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from scanner import scan_email, scan_url
+from scanner import scan_url
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "phishing-url-email-detector-secret")
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "phishing-url-detector-secret")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "detector.db")
@@ -43,6 +44,10 @@ def init_db():
     )
     conn.commit()
     conn.close()
+
+
+def _pdf_safe(value):
+    return html.escape(str(value or ""))
 
 
 def _clean_single_item(item):
@@ -96,67 +101,38 @@ def format_detail(value):
 
 @app.route("/", methods=["GET", "POST"])
 def index():
-    scan_type = request.form.get("scan_type", "URL Scanner") if request.method == "POST" else "URL Scanner"
+    scan_type = "URL Scanner"
     target_input = ""
     latest_scan = None
 
     if request.method == "POST":
         print(f"[WEB] Received POST request for scan_type={scan_type}", flush=True)
-        if scan_type == "URL Scanner":
-            target_input = request.form.get("url_input", "").strip()
-            if not target_input:
-                print("[WEB] Empty URL input submitted", flush=True)
-                flash("Please enter a website URL.", "error")
-            else:
-                result = scan_url(target_input)
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                conn = get_db()
-                cur = conn.execute(
-                    """
-                    INSERT INTO scans (scan_type, target, risk_score, verdict, result_json, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (scan_type, target_input, result["risk_score"], result["verdict"], json.dumps(result), now_str),
-                )
-                conn.commit()
-                scan_id = cur.lastrowid
-                conn.close()
-                print(f"[DB] Saved URL scan #{scan_id} to detector.db", flush=True)
-
-                latest_scan = {
-                    "id": scan_id,
-                    "scan_type": scan_type,
-                    "target": target_input,
-                    "result": result,
-                }
+        target_input = request.form.get("url_input", "").strip()
+        if not target_input:
+            print("[WEB] Empty URL input submitted", flush=True)
+            flash("Please enter a website URL.", "error")
         else:
-            target_input = request.form.get("email_input", "").strip()
-            if not target_input:
-                print("[WEB] Empty email input submitted", flush=True)
-                flash("Please paste email content or headers.", "error")
-            else:
-                result = scan_email(target_input)
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                short_target = target_input.splitlines()[0][:100] if target_input.splitlines() else "Email Scan"
-                conn = get_db()
-                cur = conn.execute(
-                    """
-                    INSERT INTO scans (scan_type, target, risk_score, verdict, result_json, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (scan_type, short_target, result["risk_score"], result["verdict"], json.dumps(result), now_str),
-                )
-                conn.commit()
-                scan_id = cur.lastrowid
-                conn.close()
-                print(f"[DB] Saved Email scan #{scan_id} to detector.db", flush=True)
+            result = scan_url(target_input)
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            conn = get_db()
+            cur = conn.execute(
+                """
+                INSERT INTO scans (scan_type, target, risk_score, verdict, result_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (scan_type, target_input, result["risk_score"], result["verdict"], json.dumps(result), now_str),
+            )
+            conn.commit()
+            scan_id = cur.lastrowid
+            conn.close()
+            print(f"[DB] Saved URL scan #{scan_id} to detector.db", flush=True)
 
-                latest_scan = {
-                    "id": scan_id,
-                    "scan_type": scan_type,
-                    "target": target_input,
-                    "result": result,
-                }
+            latest_scan = {
+                "id": scan_id,
+                "scan_type": scan_type,
+                "target": target_input,
+                "result": result,
+            }
 
     scan_id_param = request.args.get("scan_id")
     if scan_id_param and not latest_scan:
@@ -214,16 +190,16 @@ def download_report(scan_id):
     cell_style = ParagraphStyle("CellText", parent=styles["Normal"], fontSize=9.5, leading=13)
 
     elements = []
-    elements.append(Paragraph("Phishing URL and Email Detector", title_style))
-    elements.append(Paragraph(f"Security Analysis Report &bull; Generated on {row['created_at']}", styles["Normal"]))
+    elements.append(Paragraph("Phishing URL Detector", title_style))
+    elements.append(Paragraph(f"Security Analysis Report • Generated on {_pdf_safe(row['created_at'])}", styles["Normal"]))
     elements.append(Spacer(1, 14))
 
     summary_data = [
         [Paragraph("<b>Scan ID</b>", cell_style), Paragraph(f"#{row['id']}", cell_style)],
-        [Paragraph("<b>Scan Type</b>", cell_style), Paragraph(row["scan_type"], cell_style)],
-        [Paragraph("<b>Target</b>", cell_style), Paragraph(row["target"], cell_style)],
+        [Paragraph("<b>Scan Type</b>", cell_style), Paragraph(_pdf_safe(row["scan_type"]), cell_style)],
+        [Paragraph("<b>Target</b>", cell_style), Paragraph(_pdf_safe(row["target"]), cell_style)],
         [Paragraph("<b>Risk Score</b>", cell_style), Paragraph(f"{row['risk_score']} / 100", cell_style)],
-        [Paragraph("<b>Verdict</b>", cell_style), Paragraph(f"<b>{row['verdict']}</b>", cell_style)],
+        [Paragraph("<b>Verdict</b>", cell_style), Paragraph(f"<b>{_pdf_safe(row['verdict'])}</b>", cell_style)],
     ]
     summary_table = Table(summary_data, colWidths=[140, 380])
     summary_table.setStyle(
@@ -242,7 +218,7 @@ def download_report(scan_id):
     details_data = [[Paragraph("<b>Parameter</b>", cell_style), Paragraph("<b>Value</b>", cell_style)]]
     for k, v in result.get("details", {}).items():
         clean_val = format_detail(v)
-        details_data.append([Paragraph(str(k), cell_style), Paragraph(clean_val, cell_style)])
+        details_data.append([Paragraph(_pdf_safe(k), cell_style), Paragraph(_pdf_safe(clean_val), cell_style)])
 
     details_table = Table(details_data, colWidths=[170, 350], repeatRows=1)
     details_table.setStyle(
@@ -263,10 +239,39 @@ def download_report(scan_id):
     indicators = result.get("indicators", [])
     if indicators:
         for idx, item in enumerate(indicators, 1):
-            elements.append(Paragraph(f"{idx}. {item}", cell_style))
+            elements.append(Paragraph(f"{idx}. {_pdf_safe(item)}", cell_style))
             elements.append(Spacer(1, 4))
     else:
         elements.append(Paragraph("No suspicious indicators triggered.", cell_style))
+
+    breakdown = result.get("score_breakdown", [])
+    if breakdown:
+        elements.append(Paragraph("Score Breakdown", section_style))
+        bd_data = [[Paragraph("<b>Signal</b>", cell_style), Paragraph("<b>Points</b>", cell_style)]]
+        for item in breakdown:
+            if isinstance(item, dict):
+                label = _pdf_safe(item.get("label", "Indicator"))
+                pts = f"+{item.get('points', 0)}"
+            else:
+                label = _pdf_safe(item)
+                pts = "-"
+            bd_data.append([Paragraph(label, cell_style), Paragraph(pts, cell_style)])
+
+        bd_table = Table(bd_data, colWidths=[420, 100], repeatRows=1)
+        bd_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e3a8a")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                    ("PADDING", (0, 0), (-1, -1), 6),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ]
+            )
+        )
+        elements.append(Spacer(1, 6))
+        elements.append(bd_table)
 
     doc.build(elements)
     buffer.seek(0)

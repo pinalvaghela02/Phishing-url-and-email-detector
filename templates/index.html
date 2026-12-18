@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Phishing URL and Email Detector</h1>
-<div class="subtitle">Security analysis dashboard</div>
+<h1>Phishing URL Detector</h1>
+<div class="subtitle">URL security analysis dashboard</div>
 
 <div class="cards-3">
   <div class="card">
-    <div class="card-title">URL Scanner</div>
-    <div class="card-desc">Domain, DNS, SSL and phishing indicators</div>
+    <div class="card-title">Domain & DNS</div>
+    <div class="card-desc">IP resolution, A/AAAA/CNAME records and WHOIS</div>
   </div>
   <div class="card">
-    <div class="card-title">Email Scanner</div>
-    <div class="card-desc">Sender, headers, links and suspicious content</div>
+    <div class="card-title">SSL & Headers</div>
+    <div class="card-desc">TLS certificate, HSTS, CSP and redirects</div>
   </div>
   <div class="card">
     <div class="card-title">Threat Analysis</div>
@@ -21,35 +21,16 @@
 <div class="panel">
   <h2>Start Security Scan</h2>
   <form method="POST" action="{{ url_for('index') }}">
-    <label for="scanTypeSelect">Scan Type</label>
-    <select id="scanTypeSelect" name="scan_type" onchange="toggleScanMode()">
-      <option value="URL Scanner" {% if scan_type == 'URL Scanner' %}selected{% endif %}>URL Scanner</option>
-      <option value="Email Scanner" {% if scan_type == 'Email Scanner' %}selected{% endif %}>Email Scanner</option>
-    </select>
+    <label for="url_input">Enter Website URL</label>
+    <input
+      type="text"
+      id="url_input"
+      name="url_input"
+      placeholder="https://www.amazon.in"
+      value="{{ target_input }}"
+    />
 
-    <div id="urlBox" style="{% if scan_type == 'Email Scanner' %}display:none;{% endif %}">
-      <label for="url_input">Enter Website URL</label>
-      <input
-        type="text"
-        id="url_input"
-        name="url_input"
-        placeholder="https://www.amazon.in"
-        value="{{ target_input if scan_type == 'URL Scanner' else '' }}"
-      />
-    </div>
-
-    <div id="emailBox" style="{% if scan_type != 'Email Scanner' %}display:none;{% endif %}">
-      <label for="email_input">Paste Email Content / Headers</label>
-      <textarea
-        id="email_input"
-        name="email_input"
-        placeholder="From: security@bank-verification.xyz
-Subject: Urgent! Your Bank Account Is Blocked"
-      >{{ target_input if scan_type == 'Email Scanner' else '' }}</textarea>
-      <div class="subtitle" style="margin-bottom:14px;">Paste complete email content. Do not open suspicious links.</div>
-    </div>
-
-    <button type="submit" class="btn-primary">Start Scan</button>
+    <button type="submit" class="btn-primary" style="margin-top:12px;">Start Scan</button>
   </form>
 </div>
 
@@ -84,12 +65,4 @@ Subject: Urgent! Your Bank Account Is Blocked"
   {% endif %}
 </div>
 {% endif %}
-
-<script>
-function toggleScanMode() {
-  const mode = document.getElementById("scanTypeSelect").value;
-  document.getElementById("urlBox").style.display = (mode === "URL Scanner") ? "block" : "none";
-  document.getElementById("emailBox").style.display = (mode === "Email Scanner") ? "block" : "none";
-}
-</script>
 {% endblock %}

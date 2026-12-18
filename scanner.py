@@ -8,36 +8,6 @@ import dns.resolver
 import requests
 import whois
 
-SUSPICIOUS_EMAIL_PHRASES = [
-    "urgent",
-    "verify your account",
-    "verify account",
-    "password",
-    "click here",
-    "account suspended",
-    "account blocked",
-    "immediately",
-    "bank account",
-    "kyc",
-    "otp",
-    "confirm your identity",
-    "unusual activity",
-    "limited time",
-    "winner",
-    "claim now",
-]
-
-HIGH_RISK_EMAIL_PHRASES = {
-    "verify your account",
-    "verify account",
-    "account suspended",
-    "account blocked",
-    "confirm your identity",
-    "password",
-    "otp",
-    "kyc",
-}
-
 SUSPICIOUS_URL_KEYWORDS = [
     "login",
     "verify",
@@ -84,7 +54,7 @@ SHORTENER_DOMAINS = {
 
 def _query_dns(domain: str, rdtype: str):
     try:
-        answers = dns.resolver.resolve(domain, rdtype, lifetime=4)
+        answers = dns.resolver.resolve(domain, rdtype, lifetime=3)
         vals = [r.to_text().strip('"') for r in answers]
         return vals if vals else None
     except Exception:
@@ -121,6 +91,12 @@ def _is_ip(host: str) -> bool:
         return False
 
 
+def _add_signal(indicators: list, breakdown: list, label: str, points: int):
+    indicators.append(label)
+    breakdown.append({"label": label, "points": points})
+    return points
+
+
 def scan_url(raw_url: str) -> dict:
     url = raw_url.strip()
     if not url.startswith(("http://", "https://")):
@@ -134,9 +110,6 @@ def scan_url(raw_url: str) -> dict:
     tld = parts[-1] if len(parts) > 1 else ""
     port_display = str(parsed.port) if parsed.port else "Default"
 
-    print(f"[URL SCAN] Target: {url}", flush=True)
-    print(f"[URL PARSE] Host={host} | TLD={tld or 'none'} | Port={port_display}", flush=True)
-
     details = {
         "Protocol": parsed.scheme or "unknown",
         "Domain": host,
@@ -148,9 +121,8 @@ def scan_url(raw_url: str) -> dict:
 
     try:
         details["IP Address"] = socket.gethostbyname(host)
-        print(f"[URL DNS] Resolved IP: {details['IP Address']}", flush=True)
     except Exception:
-        print("[URL DNS] Could not resolve IP address", flush=True)
+        pass
 
     for rtype, label in [("A", "DNS A"), ("AAAA", "DNS AAAA"), ("CNAME", "DNS CNAME")]:
         res = _query_dns(host, rtype)
@@ -167,9 +139,8 @@ def scan_url(raw_url: str) -> dict:
             details["Expiry Date"] = str(w.expiration_date)
         if w.name_servers:
             details["Name Servers"] = str(w.name_servers)
-        print("[URL WHOIS] WHOIS lookup completed", flush=True)
     except Exception:
-        print("[URL WHOIS] WHOIS lookup unavailable/limited", flush=True)
+        pass
 
     ssl_info = _get_ssl_info(host)
     if ssl_info.get("issuer"):
@@ -194,9 +165,8 @@ def scan_url(raw_url: str) -> dict:
         if r.headers.get("Content-Type"):
             details["Content Type"] = r.headers.get("Content-Type")
         headers_lower = {k.lower(): v for k, v in r.headers.items()}
-        print(f"[URL HTTP] Status={r.status_code} | Final URL={r.url}", flush=True)
     except Exception:
-        print("[URL HTTP] Request failed or timed out", flush=True)
+        pass
 
     hsts = "Present" if "strict-transport-security" in headers_lower else "Missing"
     csp = "Present" if "content-security-policy" in headers_lower else "Missing"
@@ -209,176 +179,58 @@ def scan_url(raw_url: str) -> dict:
     details["X-Content-Type-Options"] = xcto
 
     indicators = []
+    score_breakdown = []
     risk_score = 0
 
     if _is_ip(host):
-        indicators.append("URL uses direct IP address instead of domain name")
-        risk_score += 35
-
+        risk_score += _add_signal(indicators, score_breakdown, "URL uses direct IP address instead of domain name", 35)
+    if "xn--" in host:
+        risk_score += _add_signal(indicators, score_breakdown, "Punycode/IDN domain detected (possible homograph attack)", 30)
     if "@" in url:
-        indicators.append("URL contains '@' symbol (possible host confusion)")
-        risk_score += 30
-
+        risk_score += _add_signal(indicators, score_breakdown, "URL contains '@' symbol (possible host confusion)", 30)
     if parsed.scheme != "https":
-        indicators.append("Connection is not using HTTPS")
-        risk_score += 25
-    elif parsed.scheme == "https" and not ssl_info.get("issuer"):
-        indicators.append("SSL certificate could not be verified")
-        risk_score += 25
-
+        risk_score += _add_signal(indicators, score_breakdown, "Connection is not using HTTPS", 25)
+    elif not ssl_info.get("issuer"):
+        risk_score += _add_signal(indicators, score_breakdown, "SSL certificate could not be verified", 25)
     if tld in RISKY_TLDS:
-        indicators.append(f"High-risk or commonly abused TLD (.{tld})")
-        risk_score += 25
-
+        risk_score += _add_signal(indicators, score_breakdown, f"High-risk or commonly abused TLD (.{tld})", 25)
     if host in SHORTENER_DOMAINS:
-        indicators.append(f"URL shortener domain detected ({host})")
-        risk_score += 20
+        risk_score += _add_signal(indicators, score_breakdown, f"URL shortener domain detected ({host})", 20)
 
     matched_kw = [kw for kw in SUSPICIOUS_URL_KEYWORDS if kw in path_and_query or kw in host]
     if matched_kw:
-        indicators.append(f"Suspicious keywords in URL: {', '.join(matched_kw[:4])}")
-        risk_score += min(30, 15 * len(matched_kw))
+        pts = min(30, 15 * len(matched_kw))
+        risk_score += _add_signal(indicators, score_breakdown, f"Suspicious keywords in URL: {', '.join(matched_kw[:4])}", pts)
 
     if "-" in host and host.count("-") >= 2:
-        indicators.append("Multiple hyphens in domain name (common in lookalike domains)")
-        risk_score += 20
-
+        risk_score += _add_signal(indicators, score_breakdown, "Multiple hyphens in domain name (common in lookalike domains)", 20)
     if len(parts) >= 4:
-        indicators.append("Excessive subdomains in URL")
-        risk_score += 15
-
+        risk_score += _add_signal(indicators, score_breakdown, "Excessive subdomains in URL", 15)
     if len(url) > 75:
-        indicators.append("Unusually long URL")
-        risk_score += 10
-
+        risk_score += _add_signal(indicators, score_breakdown, "Unusually long URL", 10)
     if not http_reachable and "IP Address" not in details:
-        indicators.append("Domain does not resolve or respond (possible inactive/fake domain)")
-        risk_score += 20
-
+        risk_score += _add_signal(indicators, score_breakdown, "Domain does not resolve or respond (possible inactive/fake domain)", 20)
     if hsts == "Missing":
-        indicators.append("HSTS header missing")
-        risk_score += 5
+        risk_score += _add_signal(indicators, score_breakdown, "HSTS header missing", 5)
     if csp == "Missing":
-        indicators.append("CSP header missing")
-        risk_score += 5
+        risk_score += _add_signal(indicators, score_breakdown, "CSP header missing", 5)
 
     risk_score = min(risk_score, 100)
     if risk_score >= 60:
         verdict = "Phishing"
+        recommendation = "Phishing — Block domain, do not visit links, and escalate to SOC."
     elif risk_score >= 25:
         verdict = "Suspicious"
+        recommendation = "Suspicious — Quarantine or verify via official source before visiting."
     else:
         verdict = "Low Risk"
-
-    print(f"[URL RESULT] Score={risk_score}/100 | Verdict={verdict} | Indicators={len(indicators)}", flush=True)
-    for item in indicators:
-        print(f"  - {item}", flush=True)
+        recommendation = "Safe / Low Risk — No major phishing indicators detected."
 
     return {
         "risk_score": risk_score,
         "verdict": verdict,
+        "recommendation": recommendation,
         "details": details,
         "indicators": indicators,
+        "score_breakdown": score_breakdown,
     }
-
-
-def scan_email(raw_email: str) -> dict:
-    text = raw_email.strip()
-    sender_match = re.search(r"^From:\s*(.+)$", text, re.MULTILINE | re.IGNORECASE)
-    subject_match = re.search(r"^Subject:\s*(.+)$", text, re.MULTILINE | re.IGNORECASE)
-    reply_match = re.search(r"^Reply-To:\s*(.+)$", text, re.MULTILINE | re.IGNORECASE)
-    return_match = re.search(r"^Return-Path:\s*(.+)$", text, re.MULTILINE | re.IGNORECASE)
-    msgid_match = re.search(r"^Message-ID:\s*(.+)$", text, re.MULTILINE | re.IGNORECASE)
-    date_match = re.search(r"^Date:\s*(.+)$", text, re.MULTILINE | re.IGNORECASE)
-
-    sender = sender_match.group(1).strip() if sender_match else "Not found"
-    email_addr_match = re.search(r"[\w.+-]+@[\w.-]+\.\w+", sender)
-    sender_domain = email_addr_match.group(0).split("@")[1].lower() if email_addr_match else "Not found"
-
-    subject = subject_match.group(1).strip() if subject_match else "Not found"
-    reply_to = reply_match.group(1).strip() if reply_match else "Not found"
-    return_path = return_match.group(1).strip() if return_match else "Not found"
-    message_id = msgid_match.group(1).strip() if msgid_match else "Not found"
-    date_val = date_match.group(1).strip() if date_match else "Not found"
-
-    links = re.findall(r"https?://[^\s<>\"')]+", text, re.IGNORECASE)
-
-    print("[EMAIL SCAN] Starting email analysis...", flush=True)
-    print(f"[EMAIL HEADERS] From={sender} | Domain={sender_domain} | Subject={subject}", flush=True)
-    print(f"[EMAIL HEADERS] Reply-To={reply_to} | Return-Path={return_path} | Links={len(links)}", flush=True)
-
-    details = {
-        "sender": sender,
-        "sender_domain": sender_domain,
-        "subject": subject,
-        "reply_to": reply_to,
-        "return_path": return_path,
-        "message_id": message_id,
-        "links": str(links),
-        "date": date_val,
-    }
-
-    indicators = []
-    risk_score = 0
-    lower_all = f"{subject}\n{text}".lower()
-
-    phrase_hits = 0
-    for phrase in SUSPICIOUS_EMAIL_PHRASES:
-        if phrase in lower_all:
-            phrase_hits += 1
-            pts = 20 if phrase in HIGH_RISK_EMAIL_PHRASES else 15
-            indicators.append(f"Suspicious wording: {phrase}")
-            risk_score += pts
-
-    print(f"[EMAIL PHRASES] Matched phrases={phrase_hits}", flush=True)
-
-    for link in links:
-        link_lower = link.lower()
-        link_host = (urlparse(link_lower).hostname or "")
-        link_tld = link_host.split(".")[-1] if "." in link_host else ""
-
-        if link_lower.startswith("http://"):
-            indicators.append(f"Non-HTTPS email link: {link}")
-            risk_score += 20
-        if link_tld in RISKY_TLDS:
-            indicators.append(f"High-risk TLD in email link: {link}")
-            risk_score += 25
-        if link_host in SHORTENER_DOMAINS:
-            indicators.append(f"Shortened URL in email: {link}")
-            risk_score += 20
-        if sender_domain != "Not found" and link_host and sender_domain not in link_host and link_host not in sender_domain:
-            indicators.append(f"Link domain ({link_host}) does not match sender domain ({sender_domain})")
-            risk_score += 15
-
-    if reply_to != "Not found" and sender_domain != "Not found" and sender_domain not in reply_to.lower():
-        indicators.append("Reply-To domain differs from Sender domain")
-        risk_score += 30
-
-    if return_path != "Not found" and sender_domain != "Not found" and sender_domain not in return_path.lower():
-        indicators.append("Return-Path domain differs from Sender domain")
-        risk_score += 25
-
-    if phrase_hits >= 2 and links:
-        indicators.append("Combination of urgent/credential lures and external links")
-        risk_score += 15
-
-    risk_score = min(risk_score, 100)
-    if risk_score >= 60:
-        verdict = "Phishing"
-    elif risk_score >= 25:
-        verdict = "Suspicious"
-    else:
-        verdict = "Low Risk"
-
-    print(f"[EMAIL RESULT] Score={risk_score}/100 | Verdict={verdict} | Indicators={len(indicators)}", flush=True)
-    for item in indicators:
-        print(f"  - {item}", flush=True)
-
-    return {
-        "risk_score": risk_score,
-        "verdict": verdict,
-        "details": details,
-        "indicators": indicators,
-    }
-    
-   
